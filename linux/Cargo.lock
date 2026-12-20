@@ -2330,7 +2330,7 @@ name = "speakty"
 version = "0.0.0"
 dependencies = [
  "async-channel",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ed25519-dalek",
  "env_logger",
  "evdev",
