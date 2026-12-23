@@ -31,6 +31,9 @@ final class AudioRecorder: @unchecked Sendable {
     /// The voice level in 0...1, for drawing.
     var level: Float { capture.level }
 
+    /// Everything recorded so far, while the recording goes on.
+    var samples: [Float] { capture.samples }
+
     /// False while Speakty Dev replays a test file instead of the microphone.
     var usesMicrophone: Bool {
         #if DEBUG
@@ -181,6 +184,7 @@ private final class Capture: Sendable {
     private let state = Mutex(State())
 
     var level: Float { state.withLock(\.level) }
+    var samples: [Float] { state.withLock(\.samples) }
 
     func reset() { state.withLock { $0 = State() } }
 
