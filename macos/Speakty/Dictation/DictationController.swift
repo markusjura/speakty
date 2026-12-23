@@ -158,9 +158,15 @@ final class DictationController {
         guard isRecording else { return }
         phase = .transcribing
         work?.cancel()
+        let released = ContinuousClock.now
         work = Task {
+            // The tail is usually silent, so transcribing what's there already saves waiting for it.
+            // It also wakes the Neural Engine, which slows down within a second of idling.
+            let early = Transcript.speech(in: recorder.samples)
+            let earlyTranscript = Task { try await transcriber.transcribe(early) }
+            defer { earlyTranscript.cancel() }
             // A cancel during the tail returns here, before it could stop a recording started since.
-            do { try await Task.sleep(for: Self.releaseTail) } catch { return }
+            do { try await Task.sleep(until: released + Self.releaseTail) } catch { return }
             let samples = await recorder.stop()
             // A cancel meanwhile has already restored the output, and a new recording may run.
             guard !Task.isCancelled else { return }
@@ -172,7 +178,10 @@ final class DictationController {
             guard !speech.isEmpty else { return logger.info("Heard no speech") }
             do {
                 let transcript = preferences.transcript
-                let raw = try await transcriber.transcribe(speech)
+                // Only for the very same audio, so the tail's words are never missing.
+                let isEarly = speech == early
+                if !isEarly { earlyTranscript.cancel() }
+                let raw = try await isEarly ? earlyTranscript.value : transcriber.transcribe(speech)
                 guard !Task.isCancelled else { return }
                 var text = Transcript.finishing(raw, vocabulary: transcript.vocabulary, replacements: transcript.replacements)
                 guard !text.isEmpty else { return }
@@ -183,6 +192,7 @@ final class DictationController {
                     text = Transcript.fitting(text, after: TextInserter.textBeforeCaret(), keepingCaseOf: transcript.vocabulary)
                 }
                 TextInserter.insert(text, pressingReturn: sends, keepsOnClipboard: transcript.copiesToClipboard)
+                logger.info("Inserted \(released.duration(to: .now).formatted(.units(allowed: [.milliseconds])), privacy: .public) after release\(isEarly ? ", transcribed during the tail" : "", privacy: .public)")
                 play(.done)
             } catch {
                 NSSound.beep()
